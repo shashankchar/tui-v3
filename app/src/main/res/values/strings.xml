@@ -1,7 +1,7 @@
 <resources>
 
     <!-- various text -->
-    <string name="app_name">T-UI</string>
+    <string name="app_name">T-UI Glass</string>
     <string name="location_off">Turn on GPS</string>
     <string name="share_label">Share</string>
     <string name="output_about">Francesco Andreuzzi (Italy)\n\t-> Programmer
@@ -111,6 +111,10 @@
     <string name="output_nopermissions">You didn\'t grant the permission</string>
     <string name="output_waitingpermission">Waiting permission</string>
     <string name="output_problemcamera">There was a problem while connecting to your device camera</string>
+    <string name="ascii_camera_permission_denied">Camera permission is required</string>
+    <string name="ascii_camera_unavailable">Camera unavailable</string>
+    <string name="ascii_camera_warming_up">initializing camera...</string>
+    <string name="ascii_camera_live">live ascii mode</string>
     <string name="output_invalidarg">Invalid argument</string>
     <string name="output_lessarg">Less arguments than expected</string>
     <string name="invalid_integer">Invalid integer</string>

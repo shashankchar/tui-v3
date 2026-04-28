@@ -29,6 +29,17 @@
 
     </HorizontalScrollView>
 
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/search_targets_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:overScrollMode="never"
+        android:paddingStart="6dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:paddingEnd="6dp" />
+
     <LinearLayout android:id="@+id/input_group"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

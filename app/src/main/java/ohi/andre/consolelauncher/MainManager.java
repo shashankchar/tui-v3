@@ -13,6 +13,7 @@ import android.text.style.ForegroundColorSpan;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,6 +38,9 @@ import ohi.andre.consolelauncher.managers.music.MusicService;
 import ohi.andre.consolelauncher.managers.notifications.KeeperService;
 import ohi.andre.consolelauncher.managers.xml.XMLPrefsManager;
 import ohi.andre.consolelauncher.managers.xml.options.Behavior;
+import ohi.andre.consolelauncher.movies.MovieController;
+import ohi.andre.consolelauncher.movies.MovieWorker;
+import ohi.andre.consolelauncher.movies.Prefs;
 import ohi.andre.consolelauncher.managers.xml.options.Theme;
 import ohi.andre.consolelauncher.tuils.BusyBoxInstaller;
 import ohi.andre.consolelauncher.tuils.PrivateIOReceiver;
@@ -286,6 +290,14 @@ public class MainManager {
     public void onCommand(String input, String alias, boolean wasMusicService) {
         input = Tuils.removeUnncesarySpaces(input);
 
+        if (handleCameraCommand(input)) {
+            return;
+        }
+
+        if (handleMoviesCommand(input)) {
+            return;
+        }
+
         if(alias == null) updateServices(input, wasMusicService);
 
         if(redirect != null) {
@@ -431,6 +443,62 @@ public class MainManager {
 
     public interface CmdTrigger {
         boolean trigger(MainPack info, String input) throws Exception;
+    }
+
+    private boolean handleCameraCommand(String input) {
+        if (input == null) {
+            return false;
+        }
+
+        String normalized = input.trim().toLowerCase(Locale.US);
+        if (!normalized.equals("cam")) {
+            return false;
+        }
+
+        Intent intent = new Intent(mContext, AsciiCameraActivity.class);
+        mContext.startActivity(intent);
+
+        return true;
+    }
+
+    private boolean handleMoviesCommand(String input) {
+        if (input == null) {
+            return false;
+        }
+
+        String normalized = input.trim().toLowerCase(Locale.US);
+        if (!normalized.startsWith("movies")) {
+            return false;
+        }
+
+        if (normalized.equals("movies status")) {
+            Tuils.sendOutput(mContext, Prefs.isEnabled(mContext) ? "Movies slider: enabled" : "Movies slider: disabled");
+            return true;
+        }
+
+        if (normalized.equals("movies enable")) {
+            Prefs.setEnabled(mContext, true);
+            MovieWorker.schedule(mContext);
+            MovieWorker.refreshSoon(mContext);
+            Intent intent = new Intent(MovieController.ACTION_MOVIES_TOGGLE);
+            intent.putExtra(MovieController.EXTRA_ENABLED, true);
+            LocalBroadcastManager.getInstance(mContext.getApplicationContext()).sendBroadcast(intent);
+            Tuils.sendOutput(mContext, "Movies slider enabled");
+            return true;
+        }
+
+        if (normalized.equals("movies disable")) {
+            Prefs.setEnabled(mContext, false);
+            MovieWorker.cancelAll(mContext);
+            Intent intent = new Intent(MovieController.ACTION_MOVIES_TOGGLE);
+            intent.putExtra(MovieController.EXTRA_ENABLED, false);
+            LocalBroadcastManager.getInstance(mContext.getApplicationContext()).sendBroadcast(intent);
+            Tuils.sendOutput(mContext, "Movies slider disabled");
+            return true;
+        }
+
+        Tuils.sendOutput(mContext, "Usage: movies enable | movies disable | movies status");
+        return true;
     }
 
     private class AliasTrigger implements CmdTrigger {

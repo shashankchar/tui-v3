@@ -28,6 +28,7 @@ import android.widget.TextView;
 import java.util.List;
 
 import ohi.andre.consolelauncher.R;
+import ohi.andre.consolelauncher.GlassUi;
 import ohi.andre.consolelauncher.commands.main.MainPack;
 import ohi.andre.consolelauncher.managers.AppsManager;
 import ohi.andre.consolelauncher.managers.xml.XMLPrefsManager;
@@ -140,6 +141,7 @@ public class SuggestionRunnable implements Runnable {
 
                     if(toAdd[space].getParent() == null) {
                         suggestionsView.addView(toAdd[space], suggestionViewParams);
+                        GlassUi.animateSuggestionIn(toAdd[space]);
                     }
                 }
             }
@@ -176,6 +178,11 @@ public class SuggestionRunnable implements Runnable {
                 else sggView.setBackgroundDrawable(getSuggestionBg(pack.context, s.type));
                 if(foreColor != Integer.MAX_VALUE) sggView.setTextColor(foreColor);
                 else sggView.setTextColor(getSuggestionTextColor(s.type));
+                GlassUi.styleSuggestionCard(sggView, pack.context);
+                if(foreColor == Integer.MAX_VALUE) {
+                    sggView.setTextColor(GlassUi.getPrimaryTextColor(pack.context));
+                }
+                GlassUi.applyTextShadow(sggView);
 //                end bg and fore
 
                 if(s.type == SuggestionsManager.Suggestion.TYPE_CONTACT) {
@@ -204,22 +211,7 @@ public class SuggestionRunnable implements Runnable {
         if(transparentSuggestions) {
             return new ColorDrawable(Color.TRANSPARENT);
         } else {
-            switch (type) {
-                case SuggestionsManager.Suggestion.TYPE_APP: case SuggestionsManager.Suggestion.TYPE_APPGP:
-                    return new ColorDrawable(suggAppBg);
-                case SuggestionsManager.Suggestion.TYPE_ALIAS:
-                    return new ColorDrawable(suggAliasBg);
-                case SuggestionsManager.Suggestion.TYPE_COMMAND:
-                    return new ColorDrawable(suggCmdBg);
-                case SuggestionsManager.Suggestion.TYPE_CONTACT:
-                    return new ColorDrawable(suggContactBg);
-                case SuggestionsManager.Suggestion.TYPE_FILE: case SuggestionsManager.Suggestion.TYPE_CONFIGFILE:
-                    return new ColorDrawable(suggFileBg);
-                case SuggestionsManager.Suggestion.TYPE_SONG:
-                    return new ColorDrawable(suggSongBg);
-                default:
-                    return new ColorDrawable(suggDefaultBg);
-            }
+            return GlassUi.createSuggestionBackground(context);
         }
     }
 

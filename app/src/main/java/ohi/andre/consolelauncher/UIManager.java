@@ -16,6 +16,7 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.net.ConnectivityManager;
+import android.net.TrafficStats;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
@@ -24,6 +25,7 @@ import android.os.Handler;
 import androidx.core.app.ActivityCompat;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.core.view.GestureDetectorCompat;
+import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
@@ -54,6 +56,7 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -64,6 +67,7 @@ import ohi.andre.consolelauncher.managers.NotesManager;
 import ohi.andre.consolelauncher.managers.TerminalManager;
 import ohi.andre.consolelauncher.managers.TimeManager;
 import ohi.andre.consolelauncher.managers.TuiLocationManager;
+import ohi.andre.consolelauncher.managers.notifications.NotificationService;
 import ohi.andre.consolelauncher.managers.suggestions.SuggestionTextWatcher;
 import ohi.andre.consolelauncher.managers.suggestions.SuggestionsManager;
 import ohi.andre.consolelauncher.managers.xml.XMLPrefsManager;
@@ -72,6 +76,7 @@ import ohi.andre.consolelauncher.managers.xml.options.Suggestions;
 import ohi.andre.consolelauncher.managers.xml.options.Theme;
 import ohi.andre.consolelauncher.managers.xml.options.Toolbar;
 import ohi.andre.consolelauncher.managers.xml.options.Ui;
+import ohi.andre.consolelauncher.search.SearchTargetsController;
 import ohi.andre.consolelauncher.tuils.AllowEqualsSequence;
 import ohi.andre.consolelauncher.tuils.NetworkUtils;
 import ohi.andre.consolelauncher.tuils.OutlineEditText;
@@ -127,6 +132,7 @@ public class UIManager implements OnTouchListener {
 
     private InputMethodManager imm;
     private TerminalManager mTerminalAdapter;
+    private SearchTargetsController searchTargetsController;
 
     int mediumPercentage, lowPercentage;
     String batteryFormat;
@@ -165,6 +171,20 @@ public class UIManager implements OnTouchListener {
     };
 
     private BatteryUpdate batteryUpdate;
+    private BroadcastReceiver networkStatusReceiver;
+    private BroadcastReceiver notificationCountReceiver;
+    private int notificationCount;
+    private StatusBarRunnable statusBarRunnable;
+    private boolean showRamLabel;
+    private boolean showBatteryLabel;
+    private boolean showNetworkLabel;
+    private int latestBatteryPercent = -1;
+    private boolean latestBatteryCharging = false;
+    private String latestWifiName = "WiFi Off";
+    private String latestNetworkSpeedDown = "0KB/s";
+    private String latestNetworkSpeedUp = "0KB/s";
+    private String latestNetworkSpeedCombined = "0KB/s 0KB/s";
+    private String latestRamInfo = "0.00GB/0.00GB (0%)";
     private class BatteryUpdate implements OnBatteryUpdate {
 
 //        %(charging:not charging)
@@ -172,6 +192,8 @@ public class UIManager implements OnTouchListener {
         //        final Pattern optionalCharging = Pattern.compile("%\\(([^\\/]*)\\/([^)]*)\\)", Pattern.CASE_INSENSITIVE);
         Pattern optionalCharging;
         final Pattern value = Pattern.compile("%v", Pattern.LITERAL | Pattern.CASE_INSENSITIVE);
+        final Pattern batteryValue = Pattern.compile("%b", Pattern.LITERAL | Pattern.CASE_INSENSITIVE);
+        final Pattern batteryStatus = Pattern.compile("%bs", Pattern.LITERAL | Pattern.CASE_INSENSITIVE);
 
         boolean manyStatus, loaded;
         int colorHigh, colorMedium, colorLow;
@@ -188,7 +210,9 @@ public class UIManager implements OnTouchListener {
                 if(intent == null) charging = false;
                 else {
                     int plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1);
-                    charging = plugged == BatteryManager.BATTERY_PLUGGED_AC || plugged == BatteryManager.BATTERY_PLUGGED_USB;
+                    charging = plugged == BatteryManager.BATTERY_PLUGGED_AC
+                            || plugged == BatteryManager.BATTERY_PLUGGED_USB
+                            || plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS;
                 }
 
                 String optionalSeparator = "\\" + XMLPrefsManager.get(Behavior.optional_values_separator);
@@ -209,28 +233,35 @@ public class UIManager implements OnTouchListener {
             }
 
             int percentage = (int) p;
+            latestBatteryPercent = percentage;
+            latestBatteryCharging = charging;
 
-            int color;
+            if(showBatteryLabel) {
+                int color;
 
-            if(manyStatus) {
-                if(percentage > mediumPercentage) color = colorHigh;
-                else if(percentage > lowPercentage) color = colorMedium;
-                else color = colorLow;
-            } else {
-                color = colorHigh;
+                if(manyStatus) {
+                    if(percentage > mediumPercentage) color = colorHigh;
+                    else if(percentage > lowPercentage) color = colorMedium;
+                    else color = colorLow;
+                } else {
+                    color = colorHigh;
+                }
+
+                String cp = batteryFormat;
+
+                Matcher m = optionalCharging.matcher(cp);
+                while (m.find()) {
+                    cp = cp.replace(m.group(0), m.groupCount() == 2 ? m.group(charging ? 1 : 2) : Tuils.EMPTYSTRING);
+                }
+
+                cp = value.matcher(cp).replaceAll(String.valueOf(percentage));
+                cp = batteryStatus.matcher(cp).replaceAll(charging ? "Charging" : "Discharging");
+                cp = batteryValue.matcher(cp).replaceAll(String.valueOf(percentage));
+                cp = Tuils.patternNewline.matcher(cp).replaceAll(Tuils.NEWLINE);
+
+                UIManager.this.updateText(Label.battery, Tuils.span(mContext, cp, color, labelSizes[Label.battery.ordinal()]));
             }
-
-            String cp = batteryFormat;
-
-            Matcher m = optionalCharging.matcher(cp);
-            while (m.find()) {
-                cp = cp.replace(m.group(0), m.groupCount() == 2 ? m.group(charging ? 1 : 2) : Tuils.EMPTYSTRING);
-            }
-
-            cp = value.matcher(cp).replaceAll(String.valueOf(percentage));
-            cp = Tuils.patternNewline.matcher(cp).replaceAll(Tuils.NEWLINE);
-
-            UIManager.this.updateText(Label.battery, Tuils.span(mContext, cp, color, labelSizes[Label.battery.ordinal()]));
+            refreshStatusBar();
         }
 
         @Override
@@ -409,6 +440,10 @@ public class UIManager implements OnTouchListener {
 
             double av = Tuils.freeRam(activityManager, memory);
             double tot = Tuils.totalRam() * 1024L;
+            latestRamInfo = String.format(Locale.US, "%.2fGB/%.2fGB (%.1f%%)",
+                    av / Tuils.GIGA,
+                    tot / Tuils.GIGA,
+                    Tuils.percentage(av, tot));
 
             copy = ramPatterns.get(0).matcher(copy).replaceAll(Matcher.quoteReplacement(String.valueOf(Tuils.formatSize((long) av, Tuils.TERA))));
             copy = ramPatterns.get(1).matcher(copy).replaceAll(Matcher.quoteReplacement(String.valueOf(Tuils.formatSize((long) av, Tuils.GIGA))));
@@ -425,7 +460,10 @@ public class UIManager implements OnTouchListener {
 
             copy = ramPatterns.get(11).matcher(copy).replaceAll(Matcher.quoteReplacement(Tuils.NEWLINE));
 
-            updateText(Label.ram, Tuils.span(mContext, copy, color, labelSizes[Label.ram.ordinal()]));
+            if(showRamLabel) {
+                updateText(Label.ram, Tuils.span(mContext, copy, color, labelSizes[Label.ram.ordinal()]));
+            }
+            refreshStatusBar();
 
             handler.postDelayed(this, RAM_DELAY);
         }
@@ -454,6 +492,10 @@ public class UIManager implements OnTouchListener {
         final Pattern w3 = Pattern.compile("%w3", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
         final Pattern w4 = Pattern.compile("%w4", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
         final Pattern wn = Pattern.compile("%wn", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        final Pattern ns = Pattern.compile("%ns", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        final Pattern nd = Pattern.compile("%nd", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        final Pattern nu = Pattern.compile("%nu", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        final Pattern nc = Pattern.compile("%nc", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
         final Pattern d0 = Pattern.compile("%d0", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
         final Pattern d1 = Pattern.compile("%d1", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
         final Pattern d2 = Pattern.compile("%d2", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
@@ -487,6 +529,9 @@ public class UIManager implements OnTouchListener {
 
         int maxDepth;
         int updateTime;
+        long lastRxBytes = -1L;
+        long lastTxBytes = -1L;
+        long lastSpeedSample = -1L;
 
         @Override
         public void run() {
@@ -524,7 +569,10 @@ public class UIManager implements OnTouchListener {
             }
 
 //            wifi
-            boolean wifiOn = connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_WIFI).isConnected();
+            boolean wifiEnabled = wifiManager != null && wifiManager.isWifiEnabled();
+            boolean wifiOn = connectivityManager != null
+                    && connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_WIFI) != null
+                    && connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_WIFI).isConnected();
             String wifiName = null;
             if (wifiOn) {
                 WifiInfo connectionInfo = wifiManager.getConnectionInfo();
@@ -532,6 +580,10 @@ public class UIManager implements OnTouchListener {
                     wifiName = connectionInfo.getSSID();
                 }
             }
+            if(wifiName == null || wifiName.length() == 0 || "<unknown ssid>".equalsIgnoreCase(wifiName)) {
+                wifiName = wifiEnabled ? "WiFi Disconnected" : "WiFi Off";
+            }
+            latestWifiName = wifiName;
 
 //            mobile data
             boolean mobileOn = false;
@@ -549,38 +601,103 @@ public class UIManager implements OnTouchListener {
 
 //            bluetooth
             boolean bluetoothOn = mBluetoothAdapter != null && mBluetoothAdapter.isEnabled();
+            SpeedSample speedSample = sampleSpeed();
+            latestNetworkSpeedDown = speedSample.download;
+            latestNetworkSpeedUp = speedSample.upload;
+            latestNetworkSpeedCombined = speedSample.combined;
 
-            String copy = format;
+            if(showNetworkLabel) {
+                String copy = format;
 
-            if (maxDepth > 0) {
-                copy = apply(1, copy, new boolean[]{wifiOn, mobileOn, bluetoothOn}, optionalWifi, optionalData, optionalBluetooth);
-                copy = apply(1, copy, new boolean[]{mobileOn, wifiOn, bluetoothOn}, optionalData, optionalWifi, optionalBluetooth);
-                copy = apply(1, copy, new boolean[]{bluetoothOn, wifiOn, mobileOn}, optionalBluetooth, optionalWifi, optionalData);
+                if (maxDepth > 0) {
+                    copy = apply(1, copy, new boolean[]{wifiOn, mobileOn, bluetoothOn}, optionalWifi, optionalData, optionalBluetooth);
+                    copy = apply(1, copy, new boolean[]{mobileOn, wifiOn, bluetoothOn}, optionalData, optionalWifi, optionalBluetooth);
+                    copy = apply(1, copy, new boolean[]{bluetoothOn, wifiOn, mobileOn}, optionalBluetooth, optionalWifi, optionalData);
+                }
+
+                copy = w0.matcher(copy).replaceAll(wifiOn ? one : zero);
+                copy = w1.matcher(copy).replaceAll(wifiOn ? on : off);
+                copy = w2.matcher(copy).replaceAll(wifiOn ? ON : OFF);
+                copy = w3.matcher(copy).replaceAll(wifiOn ? _true : _false);
+                copy = w4.matcher(copy).replaceAll(wifiOn ? TRUE : FALSE);
+                copy = wn.matcher(copy).replaceAll(wifiName != null ? wifiName.replaceAll("\"", Tuils.EMPTYSTRING) : "null");
+                copy = ns.matcher(copy).replaceAll(Matcher.quoteReplacement(speedSample.combined));
+                copy = nd.matcher(copy).replaceAll(Matcher.quoteReplacement(speedSample.download));
+                copy = nu.matcher(copy).replaceAll(Matcher.quoteReplacement(speedSample.upload));
+                copy = nc.matcher(copy).replaceAll(String.valueOf(notificationCount));
+                copy = d0.matcher(copy).replaceAll(mobileOn ? one : zero);
+                copy = d1.matcher(copy).replaceAll(mobileOn ? on : off);
+                copy = d2.matcher(copy).replaceAll(mobileOn ? ON : OFF);
+                copy = d3.matcher(copy).replaceAll(mobileOn ? _true : _false);
+                copy = d4.matcher(copy).replaceAll(mobileOn ? TRUE : FALSE);
+                copy = b0.matcher(copy).replaceAll(bluetoothOn ? one : zero);
+                copy = b1.matcher(copy).replaceAll(bluetoothOn ? on : off);
+                copy = b2.matcher(copy).replaceAll(bluetoothOn ? ON : OFF);
+                copy = b3.matcher(copy).replaceAll(bluetoothOn ? _true : _false);
+                copy = b4.matcher(copy).replaceAll(bluetoothOn ? TRUE : FALSE);
+                copy = ip4.matcher(copy).replaceAll(NetworkUtils.getIPAddress(true));
+                copy = ip6.matcher(copy).replaceAll(NetworkUtils.getIPAddress(false));
+                copy = dt.matcher(copy).replaceAll(mobileType);
+                copy = Tuils.patternNewline.matcher(copy).replaceAll(Tuils.NEWLINE);
+
+                updateText(Label.network, Tuils.span(mContext, copy, color, labelSizes[Label.network.ordinal()]));
+            }
+            refreshStatusBar();
+            handler.postDelayed(this, updateTime);
+        }
+
+        private SpeedSample sampleSpeed() {
+            long now = System.currentTimeMillis();
+            long rxBytes = TrafficStats.getTotalRxBytes();
+            long txBytes = TrafficStats.getTotalTxBytes();
+
+            if(rxBytes == TrafficStats.UNSUPPORTED || txBytes == TrafficStats.UNSUPPORTED) {
+                return new SpeedSample("0KB/s", "0KB/s");
             }
 
-            copy = w0.matcher(copy).replaceAll(wifiOn ? one : zero);
-            copy = w1.matcher(copy).replaceAll(wifiOn ? on : off);
-            copy = w2.matcher(copy).replaceAll(wifiOn ? ON : OFF);
-            copy = w3.matcher(copy).replaceAll(wifiOn ? _true : _false);
-            copy = w4.matcher(copy).replaceAll(wifiOn ? TRUE : FALSE);
-            copy = wn.matcher(copy).replaceAll(wifiName != null ? wifiName.replaceAll("\"", Tuils.EMPTYSTRING) : "null");
-            copy = d0.matcher(copy).replaceAll(mobileOn ? one : zero);
-            copy = d1.matcher(copy).replaceAll(mobileOn ? on : off);
-            copy = d2.matcher(copy).replaceAll(mobileOn ? ON : OFF);
-            copy = d3.matcher(copy).replaceAll(mobileOn ? _true : _false);
-            copy = d4.matcher(copy).replaceAll(mobileOn ? TRUE : FALSE);
-            copy = b0.matcher(copy).replaceAll(bluetoothOn ? one : zero);
-            copy = b1.matcher(copy).replaceAll(bluetoothOn ? on : off);
-            copy = b2.matcher(copy).replaceAll(bluetoothOn ? ON : OFF);
-            copy = b3.matcher(copy).replaceAll(bluetoothOn ? _true : _false);
-            copy = b4.matcher(copy).replaceAll(bluetoothOn ? TRUE : FALSE);
-            copy = ip4.matcher(copy).replaceAll(NetworkUtils.getIPAddress(true));
-            copy = ip6.matcher(copy).replaceAll(NetworkUtils.getIPAddress(false));
-            copy = dt.matcher(copy).replaceAll(mobileType);
-            copy = Tuils.patternNewline.matcher(copy).replaceAll(Tuils.NEWLINE);
+            if(lastSpeedSample <= 0L || lastRxBytes < 0L || lastTxBytes < 0L) {
+                lastSpeedSample = now;
+                lastRxBytes = rxBytes;
+                lastTxBytes = txBytes;
+                return new SpeedSample("0KB/s", "0KB/s");
+            }
 
-            updateText(Label.network, Tuils.span(mContext, copy, color, labelSizes[Label.network.ordinal()]));
-            handler.postDelayed(this, updateTime);
+            long elapsed = Math.max(1L, now - lastSpeedSample);
+            long deltaRx = Math.max(0L, rxBytes - lastRxBytes);
+            long deltaTx = Math.max(0L, txBytes - lastTxBytes);
+
+            lastSpeedSample = now;
+            lastRxBytes = rxBytes;
+            lastTxBytes = txBytes;
+
+            long rxPerSecond = (deltaRx * 1000L) / elapsed;
+            long txPerSecond = (deltaTx * 1000L) / elapsed;
+
+            return new SpeedSample(formatSpeed(rxPerSecond), formatSpeed(txPerSecond));
+        }
+
+        private String formatSpeed(long bytesPerSecond) {
+            if(bytesPerSecond >= Tuils.MEGA) {
+                return String.format(java.util.Locale.US, "%.1fMB/s", bytesPerSecond / (double) Tuils.MEGA);
+            }
+
+            if(bytesPerSecond >= Tuils.KILO) {
+                return String.format(java.util.Locale.US, "%.1fKB/s", bytesPerSecond / (double) Tuils.KILO);
+            }
+
+            return bytesPerSecond + "B/s";
+        }
+
+        private class SpeedSample {
+            final String download;
+            final String upload;
+            final String combined;
+
+            SpeedSample(String download, String upload) {
+                this.download = download;
+                this.upload = upload;
+                this.combined = download + " " + upload;
+            }
         }
 
         private String apply(int depth, String s, boolean[] on, Pattern... ps) {
@@ -625,6 +742,93 @@ public class UIManager implements OnTouchListener {
             }
 
             return s;
+        }
+    }
+
+    private class StatusBarRunnable implements Runnable {
+        private static final int STATUS_BAR_DELAY_MS = 1000;
+
+        private final Pattern batteryPattern = Pattern.compile("%b", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern batteryStatusPattern = Pattern.compile("%bs", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern speedPattern = Pattern.compile("%ns", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern speedDownPattern = Pattern.compile("%nd", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern speedUpPattern = Pattern.compile("%nu", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern wifiPattern = Pattern.compile("%wn", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern notifPattern = Pattern.compile("%nc", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern ramPattern = Pattern.compile("%ram", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern usernamePattern = Pattern.compile("%u", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+        private final Pattern devicePattern = Pattern.compile("%d", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+
+        private final String format;
+        private final int color;
+        private final String username;
+        private final String deviceName;
+
+        private StatusBarRunnable() {
+            format = XMLPrefsManager.get(Behavior.status_bar_format);
+            color = XMLPrefsManager.getColor(Theme.device_color);
+
+            String configuredUser = XMLPrefsManager.get(Ui.username);
+            username = configuredUser == null ? "user" : configuredUser;
+
+            String configuredDevice = XMLPrefsManager.get(Ui.deviceName);
+            if(configuredDevice == null || configuredDevice.length() == 0) {
+                configuredDevice = Build.DEVICE;
+            }
+            deviceName = configuredDevice;
+        }
+
+        @Override
+        public void run() {
+            updateNow();
+            if(handler != null) {
+                handler.postDelayed(this, STATUS_BAR_DELAY_MS);
+            }
+        }
+
+        private void updateNow() {
+            if(format == null || format.trim().length() == 0) {
+                return;
+            }
+
+            String copy = format;
+
+            if(TimeManager.instance != null) {
+                copy = TimeManager.instance.replace(new SpannableString(copy)).toString();
+            }
+
+            String battery = latestBatteryPercent >= 0 ? String.valueOf(latestBatteryPercent) : "0";
+            String batteryStatus = latestBatteryCharging ? "Charging" : "Discharging";
+
+            copy = batteryStatusPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(batteryStatus));
+            copy = batteryPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(battery));
+            copy = speedPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(latestNetworkSpeedCombined));
+            copy = speedDownPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(latestNetworkSpeedDown));
+            copy = speedUpPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(latestNetworkSpeedUp));
+            copy = wifiPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(latestWifiName));
+            copy = notifPattern.matcher(copy).replaceAll(String.valueOf(notificationCount));
+            copy = ramPattern.matcher(copy).replaceAll(Matcher.quoteReplacement(latestRamInfo));
+            copy = usernamePattern.matcher(copy).replaceAll(Matcher.quoteReplacement(username));
+            copy = devicePattern.matcher(copy).replaceAll(Matcher.quoteReplacement(deviceName));
+            copy = Tuils.patternNewline.matcher(copy).replaceAll(Matcher.quoteReplacement(Tuils.NEWLINE));
+
+            updateText(Label.device, Tuils.span(mContext, copy, color, labelSizes[Label.device.ordinal()]));
+        }
+    }
+
+    private boolean hasStatusBarFormat() {
+        String statusBarFormat = XMLPrefsManager.get(Behavior.status_bar_format);
+        return statusBarFormat != null && statusBarFormat.trim().length() > 0;
+    }
+
+    private boolean statusBarContains(String placeholder) {
+        String statusBarFormat = XMLPrefsManager.get(Behavior.status_bar_format);
+        return statusBarFormat != null && statusBarFormat.toLowerCase().contains(placeholder.toLowerCase());
+    }
+
+    private void refreshStatusBar() {
+        if(statusBarRunnable != null) {
+            statusBarRunnable.updateNow();
         }
     }
 
@@ -897,10 +1101,21 @@ public class UIManager implements OnTouchListener {
 
         imm = (InputMethodManager) mContext.getSystemService(Context.INPUT_METHOD_SERVICE);
 
-        if (!XMLPrefsManager.getBoolean(Ui.system_wallpaper) || !canApplyTheme) {
+        View glassBackground = ((Activity) context).findViewById(R.id.glass_background);
+        boolean wallpaperEnabled = XMLPrefsManager.getBoolean(Ui.system_wallpaper) && canApplyTheme;
+        boolean blurEnabled = XMLPrefsManager.getBoolean(Ui.enable_blur);
+
+        if (glassBackground != null) {
+            glassBackground.setVisibility(wallpaperEnabled ? View.VISIBLE : View.GONE);
+            if (wallpaperEnabled) {
+                GlassUi.applyGlassBackground(glassBackground, blurEnabled);
+            }
+        }
+
+        if (!wallpaperEnabled) {
             rootView.setBackgroundColor(XMLPrefsManager.getColor(Theme.bg_color));
         } else {
-            rootView.setBackgroundColor(XMLPrefsManager.getColor(Theme.overlay_color));
+            rootView.setBackgroundColor(Color.TRANSPARENT);
         }
 
 //        scrolllllll
@@ -1141,7 +1356,20 @@ public class UIManager implements OnTouchListener {
             }
         }
 
-        if (show[Label.ram.ordinal()]) {
+        boolean statusBarEnabled = show[Label.device.ordinal()] && hasStatusBarFormat();
+        boolean statusBarNeedsRam = statusBarEnabled && statusBarContains("%ram");
+        boolean statusBarNeedsBattery = statusBarEnabled && (statusBarContains("%b") || statusBarContains("%bs"));
+        boolean statusBarNeedsNetwork = statusBarEnabled && (
+                statusBarContains("%ns")
+                        || statusBarContains("%nd")
+                        || statusBarContains("%nu")
+                        || statusBarContains("%wn")
+                        || statusBarContains("%nc"));
+
+        showRamLabel = show[Label.ram.ordinal()];
+        showBatteryLabel = show[Label.battery.ordinal()];
+        showNetworkLabel = show[Label.network.ordinal()];
+        if (showRamLabel || statusBarNeedsRam) {
             ramRunnable = new RamRunnable();
 
             memory = new ActivityManager.MemoryInfo();
@@ -1155,22 +1383,27 @@ public class UIManager implements OnTouchListener {
         }
 
         if (show[Label.device.ordinal()]) {
-            Pattern USERNAME = Pattern.compile("%u", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
-            Pattern DV = Pattern.compile("%d", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+            if(statusBarEnabled) {
+                statusBarRunnable = new StatusBarRunnable();
+                handler.post(statusBarRunnable);
+            } else {
+                Pattern USERNAME = Pattern.compile("%u", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
+                Pattern DV = Pattern.compile("%d", Pattern.CASE_INSENSITIVE | Pattern.LITERAL);
 
-            String deviceFormat = XMLPrefsManager.get(Behavior.device_format);
+                String deviceFormat = XMLPrefsManager.get(Behavior.device_format);
 
-            String username = XMLPrefsManager.get(Ui.username);
-            String deviceName = XMLPrefsManager.get(Ui.deviceName);
-            if (deviceName == null || deviceName.length() == 0) {
-                deviceName = Build.DEVICE;
+                String username = XMLPrefsManager.get(Ui.username);
+                String deviceName = XMLPrefsManager.get(Ui.deviceName);
+                if (deviceName == null || deviceName.length() == 0) {
+                    deviceName = Build.DEVICE;
+                }
+
+                deviceFormat = USERNAME.matcher(deviceFormat).replaceAll(Matcher.quoteReplacement(username != null ? username : "null"));
+                deviceFormat = DV.matcher(deviceFormat).replaceAll(Matcher.quoteReplacement(deviceName));
+                deviceFormat = Tuils.patternNewline.matcher(deviceFormat).replaceAll(Matcher.quoteReplacement(Tuils.NEWLINE));
+
+                updateText(Label.device, Tuils.span(mContext, deviceFormat, XMLPrefsManager.getColor(Theme.device_color), labelSizes[Label.device.ordinal()]));
             }
-
-            deviceFormat = USERNAME.matcher(deviceFormat).replaceAll(Matcher.quoteReplacement(username != null ? username : "null"));
-            deviceFormat = DV.matcher(deviceFormat).replaceAll(Matcher.quoteReplacement(deviceName));
-            deviceFormat = Tuils.patternNewline.matcher(deviceFormat).replaceAll(Matcher.quoteReplacement(Tuils.NEWLINE));
-
-            updateText(Label.device, Tuils.span(mContext, deviceFormat, XMLPrefsManager.getColor(Theme.device_color), labelSizes[Label.device.ordinal()]));
         }
 
         if(show[Label.time.ordinal()]) {
@@ -1178,7 +1411,7 @@ public class UIManager implements OnTouchListener {
             handler.post(timeRunnable);
         }
 
-        if(show[Label.battery.ordinal()]) {
+        if(show[Label.battery.ordinal()] || statusBarNeedsBattery) {
             batteryUpdate = new BatteryUpdate();
 
             mediumPercentage = XMLPrefsManager.getInt(Behavior.battery_medium);
@@ -1189,8 +1422,10 @@ public class UIManager implements OnTouchListener {
             batteryUpdate = null;
         }
 
-        if(show[Label.network.ordinal()]) {
+        if(show[Label.network.ordinal()] || statusBarNeedsNetwork) {
             networkRunnable = new NetworkRunnable();
+            registerNetworkStatusReceiver();
+            registerNotificationCountReceiver();
             handler.post(networkRunnable);
         }
 
@@ -1286,30 +1521,68 @@ public class UIManager implements OnTouchListener {
 
         LayoutInflater inflater = (LayoutInflater) mContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
         View inputOutputView = inflater.inflate(layoutId, null);
+        if(rootView instanceof ViewGroup) {
+            ((ViewGroup) rootView).setClipChildren(false);
+            ((ViewGroup) rootView).setClipToPadding(false);
+        }
         rootView.addView(inputOutputView);
 
         terminalView = (TextView) inputOutputView.findViewById(R.id.terminal_view);
         terminalView.setOnTouchListener(this);
         ((View) terminalView.getParent().getParent()).setOnTouchListener(this);
-
-        applyBgRect(terminalView, bgRectColors[OUTPUT_BGCOLOR_INDEX], bgColors[OUTPUT_BGCOLOR_INDEX], margins[OUTPUT_MARGINS_INDEX], strokeWidth, cornerRadius);
-        applyShadow(terminalView, outlineColors[OUTPUT_BGCOLOR_INDEX], shadowXOffset, shadowYOffset, shadowRadius);
+        View terminalPanel = inputOutputView.findViewById(R.id.terminal_panel);
+        if (terminalPanel != null) {
+            terminalPanel.setBackgroundColor(Color.BLACK);
+            if (terminalPanel instanceof ViewGroup) {
+                ((ViewGroup) terminalPanel).setClipChildren(true);
+                ((ViewGroup) terminalPanel).setClipToPadding(true);
+            }
+            terminalView.setBackgroundColor(Color.TRANSPARENT);
+            terminalView.setTextColor(Color.WHITE);
+            terminalView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+        } else {
+            applyBgRect(terminalView, bgRectColors[OUTPUT_BGCOLOR_INDEX], bgColors[OUTPUT_BGCOLOR_INDEX], margins[OUTPUT_MARGINS_INDEX], strokeWidth, cornerRadius);
+            applyShadow(terminalView, outlineColors[OUTPUT_BGCOLOR_INDEX], shadowXOffset, shadowYOffset, shadowRadius);
+            terminalView.setTextColor(GlassUi.getPrimaryTextColor(mContext));
+            GlassUi.applyTextShadow(terminalView);
+        }
 
         final EditText inputView = (EditText) inputOutputView.findViewById(R.id.input_view);
         TextView prefixView = (TextView) inputOutputView.findViewById(R.id.prefix_view);
+        View inputGroup = inputOutputView.findViewById(R.id.input_group);
 
-        applyBgRect(inputOutputView.findViewById(R.id.input_group), bgRectColors[INPUT_BGCOLOR_INDEX], bgColors[INPUT_BGCOLOR_INDEX], margins[INPUTAREA_MARGINS_INDEX], strokeWidth, cornerRadius);
+        applyBgRect(inputGroup, bgRectColors[INPUT_BGCOLOR_INDEX], bgColors[INPUT_BGCOLOR_INDEX], margins[INPUTAREA_MARGINS_INDEX], strokeWidth, cornerRadius);
         applyShadow(inputView, outlineColors[INPUT_BGCOLOR_INDEX], shadowXOffset, shadowYOffset, shadowRadius);
         applyShadow(prefixView, outlineColors[INPUT_BGCOLOR_INDEX], shadowXOffset, shadowYOffset, shadowRadius);
 
-        applyMargins(inputView, margins[INPUTFIELD_MARGINS_INDEX]);
-        applyMargins(prefixView, margins[INPUTFIELD_MARGINS_INDEX]);
+        int horizontalPadding = Math.max(margins[INPUTFIELD_MARGINS_INDEX][2], GlassUi.dp(mContext, 12));
+        int verticalPadding = Math.max(margins[INPUTFIELD_MARGINS_INDEX][3], GlassUi.dp(mContext, 10));
+        int[] glassInputMargins = new int[] {
+                Math.max(margins[INPUTFIELD_MARGINS_INDEX][0], GlassUi.dp(mContext, 4)),
+                Math.max(margins[INPUTFIELD_MARGINS_INDEX][1], GlassUi.dp(mContext, 4)),
+                horizontalPadding,
+                verticalPadding
+        };
+
+        applyMargins(inputView, glassInputMargins);
+        applyMargins(prefixView, glassInputMargins);
+        GlassUi.applyInputContainerStyle(inputGroup, mContext, false);
+
+        int primaryTextColor = GlassUi.getPrimaryTextColor(mContext);
+        inputView.setTextColor(primaryTextColor);
+        inputView.setHintTextColor(Color.argb(180, Color.red(primaryTextColor), Color.green(primaryTextColor), Color.blue(primaryTextColor)));
+        prefixView.setTextColor(primaryTextColor);
+        GlassUi.applyTextShadow(inputView);
+        GlassUi.applyTextShadow(prefixView);
+        GlassUi.attachInputFocusAnimation(inputGroup, inputView);
 
         ImageView submitView = (ImageView) inputOutputView.findViewById(R.id.submit_tv);
         boolean showSubmit = XMLPrefsManager.getBoolean(Ui.show_enter_button);
         if (!showSubmit) {
             submitView.setVisibility(View.GONE);
             submitView = null;
+        } else {
+            GlassUi.applyIconTint(submitView, mContext);
         }
 
 //        final ImageButton finalSubmitView = submitView;
@@ -1344,21 +1617,38 @@ public class UIManager implements OnTouchListener {
             hideToolbarNoInput = XMLPrefsManager.getBoolean(Toolbar.hide_toolbar_no_input);
 
             applyBgRect(toolbarView, bgRectColors[TOOLBAR_BGCOLOR_INDEX], bgColors[TOOLBAR_BGCOLOR_INDEX], margins[TOOLBAR_MARGINS_INDEX], strokeWidth, cornerRadius);
+            toolbarView.setBackground(GlassUi.createToolbarBackground(mContext));
+            toolbarView.setElevation(GlassUi.dp(mContext, 4));
+            GlassUi.applyIconTint(backView, mContext);
+            GlassUi.applyIconTint(nextView, mContext);
+            GlassUi.applyIconTint(deleteView, mContext);
+            GlassUi.applyIconTint(pasteView, mContext);
         }
 
         mTerminalAdapter = new TerminalManager(terminalView, inputView, prefixView, submitView, backView, nextView, deleteView, pasteView, context, mainPack, executer);
+        RecyclerView searchTargetsRow = (RecyclerView) inputOutputView.findViewById(R.id.search_targets_row);
+        if (searchTargetsRow != null) {
+            searchTargetsController = new SearchTargetsController((Activity) context, searchTargetsRow, mTerminalAdapter);
+        }
 
         if (XMLPrefsManager.getBoolean(Suggestions.show_suggestions)) {
             HorizontalScrollView sv = (HorizontalScrollView) rootView.findViewById(R.id.suggestions_container);
             sv.setFocusable(false);
+            sv.setClipToPadding(false);
+            sv.setClipChildren(false);
+            ((ViewGroup) sv.getParent()).setClipChildren(false);
+            ((ViewGroup) sv.getParent()).setClipToPadding(false);
             sv.setOnFocusChangeListener((v, hasFocus) -> {
                 if(hasFocus) {
                     v.clearFocus();
                 }
             });
             applyBgRect(sv, bgRectColors[SUGGESTIONS_BGCOLOR_INDEX], bgColors[SUGGESTIONS_BGCOLOR_INDEX], margins[SUGGESTIONS_MARGINS_INDEX], strokeWidth, cornerRadius);
+            sv.setBackgroundColor(Color.TRANSPARENT);
 
             LinearLayout suggestionsView = (LinearLayout) rootView.findViewById(R.id.suggestions_group);
+            suggestionsView.setClipChildren(false);
+            suggestionsView.setClipToPadding(false);
 
             suggestionsManager = new SuggestionsManager(suggestionsView, mainPack, mTerminalAdapter);
 
@@ -1461,11 +1751,14 @@ public class UIManager implements OnTouchListener {
             handler.removeCallbacksAndMessages(null);
             handler = null;
         }
+        statusBarRunnable = null;
 
         if(suggestionsManager != null) suggestionsManager.dispose();
         if(notesManager != null) notesManager.dispose(mContext);
         LocalBroadcastManager.getInstance(mContext.getApplicationContext()).unregisterReceiver(receiver);
         Tuils.unregisterBatteryReceiver(mContext);
+        unregisterNetworkStatusReceiver();
+        unregisterNotificationCountReceiver();
 
         Tuils.cancelFont();
 
@@ -1484,6 +1777,69 @@ public class UIManager implements OnTouchListener {
 
     public void onStart(boolean openKeyboardOnStart) {
         if(openKeyboardOnStart) openKeyboard();
+    }
+
+    private void registerNetworkStatusReceiver() {
+        if(networkStatusReceiver != null) return;
+
+        networkStatusReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if(networkRunnable != null && handler != null) {
+                    handler.removeCallbacks(networkRunnable);
+                    handler.post(networkRunnable);
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
+        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        mContext.getApplicationContext().registerReceiver(networkStatusReceiver, filter);
+    }
+
+    private void unregisterNetworkStatusReceiver() {
+        if(networkStatusReceiver == null) return;
+
+        try {
+            mContext.getApplicationContext().unregisterReceiver(networkStatusReceiver);
+        } catch (Exception e) {
+            Tuils.log(e);
+        }
+
+        networkStatusReceiver = null;
+    }
+
+    private void registerNotificationCountReceiver() {
+        if(notificationCountReceiver != null) return;
+
+        notificationCountReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                notificationCount = intent.getIntExtra(NotificationService.EXTRA_NOTIFICATION_COUNT, 0);
+                refreshStatusBar();
+                if(networkRunnable != null && handler != null) {
+                    handler.removeCallbacks(networkRunnable);
+                    handler.post(networkRunnable);
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(NotificationService.ACTION_NOTIFICATION_COUNT);
+        mContext.getApplicationContext().registerReceiver(notificationCountReceiver, filter);
+    }
+
+    private void unregisterNotificationCountReceiver() {
+        if(notificationCountReceiver == null) return;
+
+        try {
+            mContext.getApplicationContext().unregisterReceiver(notificationCountReceiver);
+        } catch (Exception e) {
+            Tuils.log(e);
+        }
+
+        notificationCountReceiver = null;
     }
 
     public void setInput(String s) {

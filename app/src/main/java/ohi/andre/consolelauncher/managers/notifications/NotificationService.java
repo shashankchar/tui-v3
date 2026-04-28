@@ -44,6 +44,8 @@ import ohi.andre.consolelauncher.tuils.Tuils;
 public class NotificationService extends NotificationListenerService {
 
     public static final String DESTROY = "destroy";
+    public static final String ACTION_NOTIFICATION_COUNT = "ohi.andre.consolelauncher.NOTIFICATION_COUNT";
+    public static final String EXTRA_NOTIFICATION_COUNT = "notification_count";
 
     private final int UPDATE_TIME = 2000;
     private String LINES_LABEL = "Lines";
@@ -296,6 +298,8 @@ public class NotificationService extends NotificationListenerService {
                     }
                 }
 
+                broadcastNotificationCount();
+
                 handler.postDelayed(this, UPDATE_TIME);
             }
         });
@@ -304,6 +308,7 @@ public class NotificationService extends NotificationListenerService {
         bgThread.start();
 
         active = true;
+        broadcastNotificationCount();
     }
 
     @Override
@@ -354,9 +359,15 @@ public class NotificationService extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
-        if(!enabled) return;
+        if(!enabled) {
+            broadcastNotificationCount();
+            return;
+        }
 
-        queue.offer(sbn);
+        if(queue != null && sbn != null) {
+            queue.offer(sbn);
+        }
+        broadcastNotificationCount();
     }
 
 //    0 = not found
@@ -372,7 +383,34 @@ public class NotificationService extends NotificationListenerService {
     }
 
     @Override
-    public void onNotificationRemoved(StatusBarNotification sbn) {}
+    public void onNotificationRemoved(StatusBarNotification sbn) {
+        broadcastNotificationCount();
+    }
+
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        broadcastNotificationCount();
+    }
+
+    private void broadcastNotificationCount() {
+        Intent intent = new Intent(ACTION_NOTIFICATION_COUNT);
+        intent.putExtra(EXTRA_NOTIFICATION_COUNT, getCurrentNotificationCount());
+        sendBroadcast(intent);
+    }
+
+    private int getCurrentNotificationCount() {
+        if(Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR2) {
+            return 0;
+        }
+
+        try {
+            StatusBarNotification[] notifications = getActiveNotifications();
+            return notifications == null ? 0 : notifications.length;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
 
     public static class Notification implements Parcelable {
         public long time;

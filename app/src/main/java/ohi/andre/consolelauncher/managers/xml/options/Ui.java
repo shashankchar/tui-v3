@@ -172,6 +172,22 @@ public enum Ui implements XMLPrefsSave {
             return "The input/output font size";
         }
     },
+    output_font_size {
+        @Override
+        public String defaultValue() {
+            return "8";
+        }
+
+        @Override
+        public String type() {
+            return XMLPrefsSave.INTEGER;
+        }
+
+        @Override
+        public String info() {
+            return "The terminal output font size";
+        }
+    },
     input_bottom {
         @Override
         public String defaultValue() {
@@ -362,6 +378,22 @@ public enum Ui implements XMLPrefsSave {
         @Override
         public String info() {
             return "If true, your system wallpaper will be used as background";
+        }
+    },
+    enable_blur {
+        @Override
+        public String defaultValue() {
+            return "true";
+        }
+
+        @Override
+        public String type() {
+            return XMLPrefsSave.BOOLEAN;
+        }
+
+        @Override
+        public String info() {
+            return "If true, liquid glass blur will be enabled on supported Android versions";
         }
     },
     fullscreen {

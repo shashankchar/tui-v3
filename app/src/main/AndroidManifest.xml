@@ -74,7 +74,7 @@
         android:required="false" />
 
     <permission
-        android:name="ohi.andre.consolelauncher.permission.RECEIVE_CMD"
+        android:name="${applicationId}.permission.RECEIVE_CMD"
         android:protectionLevel="signature" />
 
     <application
@@ -228,6 +228,11 @@
                     android:scheme="file" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".AsciiCameraActivity"
+            android:exported="false"
+            android:theme="@style/Custom.Solid" />
 
         <service
             android:name=".managers.notifications.NotificationService"

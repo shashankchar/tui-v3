@@ -189,8 +189,42 @@ public class theme extends ParamCommand {
                         
                         suggestionColors.put(Suggestions.alias_text_color, "#000000");
                         break;
+                    case "liquidglass":
+                        colors.put(backgroundTarget, "#66000000");
+                        colors.put(Theme.bg_color, "#00000000");
+                        colors.put(Theme.overlay_color, "#66000000");
+                        colors.put(Theme.input_color, "#FFFFFFFF");
+                        colors.put(Theme.output_color, "#FFFFFFFF");
+                        colors.put(Theme.device_color, "#FFFFFFFF");
+                        colors.put(Theme.enter_color, "#FFFFFFFF");
+                        colors.put(Theme.toolbar_color, "#FFFFFFFF");
+                        colors.put(Theme.time_color, "#FFFFFFFF");
+                        colors.put(Theme.hint_color, "#CCFFFFFF");
+                        colors.put(Theme.statusbar_color, "#000000");
+                        colors.put(Theme.navigationbar_color, "#000000");
+                        colors.put(Theme.toolbar_bg, "#00000000");
+                        colors.put(Theme.input_bgrectcolor, "#00000000");
+                        colors.put(Theme.output_bgrectcolor, "#00000000");
+                        colors.put(Theme.suggestions_bgrectcolor, "#00000000");
+
+                        suggestionColors.put(Suggestions.apps_bg_color, "#22FFFFFF");
+                        suggestionColors.put(Suggestions.alias_bg_color, "#22FFFFFF");
+                        suggestionColors.put(Suggestions.cmd_bg_color, "#22FFFFFF");
+                        suggestionColors.put(Suggestions.file_bg_color, "#22FFFFFF");
+                        suggestionColors.put(Suggestions.song_bg_color, "#22FFFFFF");
+                        suggestionColors.put(Suggestions.default_bg_color, "#22FFFFFF");
+                        suggestionColors.put(Suggestions.apps_text_color, "#FFFFFFFF");
+                        suggestionColors.put(Suggestions.alias_text_color, "#FFFFFFFF");
+                        suggestionColors.put(Suggestions.cmd_text_color, "#FFFFFFFF");
+                        suggestionColors.put(Suggestions.file_text_color, "#FFFFFFFF");
+                        suggestionColors.put(Suggestions.song_text_color, "#FFFFFFFF");
+                        suggestionColors.put(Suggestions.default_text_color, "#FFFFFFFF");
+
+                        XMLPrefsManager.XMLPrefsRoot.UI.write(Ui.system_wallpaper, "true");
+                        XMLPrefsManager.XMLPrefsRoot.UI.write(Ui.enable_blur, "true");
+                        break;
                     default:
-                        return "Unknown preset. Available: blue, red, green, pink, bw, cyberpunk";
+                        return "Unknown preset. Available: blue, red, green, pink, bw, cyberpunk, liquidglass";
                 }
 
                 // Force toolbar_bg to transparent to avoid coloring the entire bar

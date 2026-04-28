@@ -29,6 +29,7 @@ import it.andreuzzi.comparestring2.CompareStrings;
 import it.andreuzzi.comparestring2.StringableObject;
 import it.andreuzzi.comparestring2.algs.interfaces.Algorithm;
 import ohi.andre.consolelauncher.R;
+import ohi.andre.consolelauncher.GlassUi;
 import ohi.andre.consolelauncher.UIManager;
 import ohi.andre.consolelauncher.commands.Command;
 import ohi.andre.consolelauncher.commands.CommandAbstraction;
@@ -291,8 +292,9 @@ public class SuggestionsManager {
 
         textView.setTypeface(Tuils.getTypeface(context));
         textView.setTextSize(XMLPrefsManager.getInt(Suggestions.suggestions_size));
-
-        textView.setPadding(spaces[2], spaces[3], spaces[2], spaces[3]);
+        GlassUi.styleSuggestionCard(textView, context);
+        textView.setTextColor(GlassUi.getPrimaryTextColor(context));
+        GlassUi.applyTextShadow(textView);
 
         textView.setLines(1);
         textView.setMaxLines(1);
@@ -403,7 +405,7 @@ public class SuggestionsManager {
 
         if (suggestionViewParams == null) {
             suggestionViewParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            suggestionViewParams.setMargins(15, 0, 15, 0);
+            suggestionViewParams.setMargins(GlassUi.dp(pack.context, 8), GlassUi.dp(pack.context, 4), GlassUi.dp(pack.context, 8), GlassUi.dp(pack.context, 4));
             suggestionViewParams.gravity = Gravity.CENTER_VERTICAL;
         }
 
@@ -795,7 +797,7 @@ public class SuggestionsManager {
     }
 
     private void suggestThemePresets(List<Suggestion> suggestions, String afterLastSpace, String beforeLastSpace) {
-        String[] presets = {"blue", "red", "green", "pink", "bw", "cyberpunk"};
+        String[] presets = {"blue", "red", "green", "pink", "bw", "cyberpunk", "liquidglass"};
         for (String p : presets) {
             if (afterLastSpace == null || afterLastSpace.length() == 0 || p.startsWith(afterLastSpace)) {
                 suggestions.add(new Suggestion(beforeLastSpace, p, true, Suggestion.TYPE_PERMANENT));

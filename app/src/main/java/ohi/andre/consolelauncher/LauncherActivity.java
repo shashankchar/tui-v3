@@ -16,6 +16,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.viewpager2.widget.ViewPager2;
 import android.text.TextUtils;
 import android.view.ContextMenu;
 import android.view.KeyEvent;
@@ -40,6 +41,7 @@ import ohi.andre.consolelauncher.managers.RegexManager;
 import ohi.andre.consolelauncher.managers.TerminalManager;
 import ohi.andre.consolelauncher.managers.TimeManager;
 import ohi.andre.consolelauncher.managers.TuiLocationManager;
+import ohi.andre.consolelauncher.movies.MovieController;
 import ohi.andre.consolelauncher.managers.notifications.KeeperService;
 import ohi.andre.consolelauncher.managers.notifications.NotificationManager;
 import ohi.andre.consolelauncher.managers.notifications.NotificationMonitorService;
@@ -73,6 +75,7 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
 
     private UIManager ui;
     private MainManager main;
+    private MovieController movieController;
 
     private PrivateIOReceiver privateIOReceiver;
     private PublicIOReceiver publicIOReceiver;
@@ -269,9 +272,9 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
 
         publicIOReceiver = new PublicIOReceiver();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            getApplicationContext().registerReceiver(publicIOReceiver, filter1, "ohi.andre.consolelauncher.permission.RECEIVE_CMD", null, Context.RECEIVER_EXPORTED);
+            getApplicationContext().registerReceiver(publicIOReceiver, filter1, BuildConfig.APPLICATION_ID + ".permission.RECEIVE_CMD", null, Context.RECEIVER_EXPORTED);
         } else {
-            getApplicationContext().registerReceiver(publicIOReceiver, filter1, "ohi.andre.consolelauncher.permission.RECEIVE_CMD", null);
+            getApplicationContext().registerReceiver(publicIOReceiver, filter1, BuildConfig.APPLICATION_ID + ".permission.RECEIVE_CMD", null);
         }
 
         int requestedOrientation = XMLPrefsManager.getInt(Behavior.orientation);
@@ -363,7 +366,6 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
         }
 
         setContentView(R.layout.base_view);
-
         if(XMLPrefsManager.getBoolean(Ui.show_restart_message)) {
             CharSequence s = getIntent().getCharSequenceExtra(Reloadable.MESSAGE);
             if(s != null) out.onOutput(Tuils.span(s, XMLPrefsManager.getColor(Theme.restart_message_color)));
@@ -379,11 +381,29 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
 //            mainView.setSystemUiVisibility(0);
 //        }
 
-        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !XMLPrefsManager.getBoolean(Ui.ignore_bar_color) && !XMLPrefsManager.getBoolean(Ui.statusbar_light_icons)) {
-            mainView.setSystemUiVisibility(mainView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !XMLPrefsManager.getBoolean(Ui.ignore_bar_color)) {
+            int visibility = mainView.getSystemUiVisibility();
+            if (GlassUi.isDarkMode(this)) {
+                visibility &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            } else {
+                visibility |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            mainView.setSystemUiVisibility(visibility);
         }
 
         ui = new UIManager(this, mainView, main.getMainPack(), canApplyTheme, main.executer());
+        ViewPager2 movieSlider = findViewById(R.id.movie_slider);
+        if (movieSlider != null) {
+            try {
+                movieController = new MovieController(this, mainView, movieSlider);
+                movieController.bind();
+                movieController.start();
+            } catch (Throwable throwable) {
+                Tuils.toFile(throwable);
+                movieSlider.setVisibility(View.GONE);
+                movieController = null;
+            }
+        }
 
         main.setRedirectionListener(ui.buildRedirectionListener());
         ui.pack = main.getMainPack();
@@ -401,6 +421,7 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
         super.onStart();
 
         if (ui != null) ui.onStart(openKeyboardOnStart);
+        if (movieController != null) movieController.start();
     }
 
     @Override
@@ -414,6 +435,9 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
     protected void onPause() {
         super.onPause();
 
+        if (movieController != null) {
+            movieController.stop();
+        }
         if (ui != null && main != null) {
             ui.pause();
             main.dispose();
@@ -453,6 +477,7 @@ public class LauncherActivity extends AppCompatActivity implements Reloadable {
 
         if(main != null) main.destroy();
         if(ui != null) ui.dispose();
+        if(movieController != null) movieController.destroy();
 
         XMLPrefsManager.dispose();
         RegexManager.instance.dispose();

@@ -1,6 +1,8 @@
 package ohi.andre.consolelauncher.managers;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -12,8 +14,12 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
+import android.view.ActionMode;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -30,7 +36,6 @@ import ohi.andre.consolelauncher.managers.xml.XMLPrefsManager;
 import ohi.andre.consolelauncher.managers.xml.options.Behavior;
 import ohi.andre.consolelauncher.managers.xml.options.Theme;
 import ohi.andre.consolelauncher.managers.xml.options.Ui;
-import ohi.andre.consolelauncher.tuils.LongClickMovementMethod;
 import ohi.andre.consolelauncher.tuils.LongClickableSpan;
 import ohi.andre.consolelauncher.tuils.PrivateIOReceiver;
 import ohi.andre.consolelauncher.tuils.Tuils;
@@ -51,6 +56,10 @@ See the License for the specific language governing permissions and
 limitations under the License.*/
 
 public class TerminalManager {
+
+    public interface SubmitInterceptor {
+        boolean onSubmit(String input);
+    }
 
     private final int SCROLL_DELAY = 200;
     private final int CMD_LIST_SIZE = 40;
@@ -102,10 +111,12 @@ public class TerminalManager {
     private int inputColor, outputColor;
 
     private boolean clickCommands, longClickCommands;
+    private int outputTextSize;
 
     public Context mContext;
 
     private CommandExecuter executer;
+    private SubmitInterceptor submitInterceptor;
 
     public TerminalManager(final TextView terminalView, EditText inputView, TextView prefixView, ImageView submitView, final ImageView backView, ImageButton nextView, ImageButton deleteView,
                            ImageButton pasteView, final Context context, MainPack mainPack, CommandExecuter executer) {
@@ -128,12 +139,14 @@ public class TerminalManager {
         outputFormat = XMLPrefsManager.get(Behavior.output_format);
 
         inputColor = XMLPrefsManager.getColor(Theme.input_color);
-        outputColor = XMLPrefsManager.getColor(Theme.output_color);
+        outputColor = Color.WHITE;
 
         prefix = XMLPrefsManager.get(Ui.input_prefix);
         suPrefix = XMLPrefsManager.get(Ui.input_root_prefix);
 
         int ioSize = XMLPrefsManager.getInt(Ui.input_output_size);
+        outputTextSize = XMLPrefsManager.getInt(Ui.output_font_size);
+        if(outputTextSize <= 0) outputTextSize = 8;
 
         prefixView.setTypeface(Tuils.getTypeface(context));
         prefixView.setTextColor(XMLPrefsManager.getColor(Theme.input_color));
@@ -180,9 +193,45 @@ public class TerminalManager {
 
         this.mTerminalView = terminalView;
         this.mTerminalView.setTypeface(Tuils.getTypeface(context));
-        this.mTerminalView.setTextSize(ioSize);
-        this.mTerminalView.setFocusable(false);
-        this.mTerminalView.setMovementMethod(LongClickMovementMethod.getInstance(XMLPrefsManager.getInt(Behavior.long_click_duration)));
+        this.mTerminalView.setTextSize(TypedValue.COMPLEX_UNIT_SP, outputTextSize);
+        this.mTerminalView.setTextColor(Color.WHITE);
+        this.mTerminalView.setLineSpacing(0f, 0.95f);
+        this.mTerminalView.setFocusable(true);
+        this.mTerminalView.setTextIsSelectable(true);
+        this.mTerminalView.setLongClickable(true);
+        this.mTerminalView.setCustomSelectionActionModeCallback(new ActionMode.Callback() {
+            private static final int MENU_COPY_ALL = 0x102345;
+            private static final int MENU_SELECT_ALL = 0x102346;
+
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                menu.add(0, MENU_SELECT_ALL, 100, android.R.string.selectAll);
+                menu.add(0, MENU_COPY_ALL, 101, "Copy All");
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                return false;
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if(item.getItemId() == MENU_COPY_ALL) {
+                    copyToClipboard(mTerminalView.getText());
+                    mode.finish();
+                    return true;
+                } else if(item.getItemId() == MENU_SELECT_ALL) {
+                    mTerminalView.onTextContextMenuItem(android.R.id.selectAll);
+                    return true;
+                }
+
+                return mTerminalView.onTextContextMenuItem(item.getItemId());
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {}
+        });
 
         int hintColor = XMLPrefsManager.getColor(Theme.session_info_color);
 
@@ -312,6 +361,11 @@ public class TerminalManager {
 //            an error will probably be thrown everytime, but we don't need to track it
         }
 
+        if (submitInterceptor != null && submitInterceptor.onSubmit(cmd)) {
+            setupNewInput();
+            return true;
+        }
+
         if(input.length() > 0) {
             clearCmdsCount++;
             if(clearCmdsCount != 0 && clearAfterCmds > 0 && clearCmdsCount % clearAfterCmds == 0) clear();
@@ -358,7 +412,7 @@ public class TerminalManager {
         if(output == null || output.length() == 0) return;
 
         if(color == TerminalManager.NO_COLOR) {
-            color = XMLPrefsManager.getColor(Theme.output_color);
+            color = outputColor;
         }
 
         SpannableString si = new SpannableString(output);
@@ -460,6 +514,17 @@ public class TerminalManager {
 
     public void simulateEnter() {
         onNewInput();
+    }
+
+    private void copyToClipboard(CharSequence text) {
+        ClipboardManager clipboard = (ClipboardManager) mContext.getSystemService(Context.CLIPBOARD_SERVICE);
+        if(clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("tui-output", text));
+        }
+    }
+
+    public void setSubmitInterceptor(SubmitInterceptor submitInterceptor) {
+        this.submitInterceptor = submitInterceptor;
     }
 
     public String getInput() {

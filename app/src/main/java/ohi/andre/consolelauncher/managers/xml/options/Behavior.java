@@ -338,12 +338,12 @@ public enum Behavior implements XMLPrefsSave {
     battery_format {
         @Override
         public String defaultValue() {
-            return "%(Charging: /)%v%";
+            return "%b% %bs";
         }
 
         @Override
         public String info() {
-            return "Define the battery format";
+            return "Define the battery format (%b = percentage, %bs = charging status)";
         }
 
         @Override
@@ -370,12 +370,28 @@ public enum Behavior implements XMLPrefsSave {
     network_info_format {
         @Override
         public String defaultValue() {
-            return "%(WiFi - %wn/%[Mobile Data: %d3/No Internet access])";
+            return "Net %ns | WiFi %wn | Notif %nc";
         }
 
         @Override
         public String info() {
-            return "Define the network format";
+            return "Define the network format (%wn = wifi name, %ns = speed, %nd = download, %nu = upload, %nc = notification count)";
+        }
+
+        @Override
+        public String type() {
+            return XMLPrefsSave.TEXT;
+        }
+    },
+    status_bar_format {
+        @Override
+        public String defaultValue() {
+            return "";
+        }
+
+        @Override
+        public String info() {
+            return "Define the rich status bar format (%t, %b, %bs, %ns, %nd, %nu, %wn, %nc, %ram, %u, %d)";
         }
 
         @Override

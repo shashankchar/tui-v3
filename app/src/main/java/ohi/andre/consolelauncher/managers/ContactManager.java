@@ -258,14 +258,44 @@ public class ContactManager {
     public String findNumber(String name) {
         if(contacts == null) refreshContacts(context);
 
+        if(name == null) return null;
+
+        String trimmedName = name.trim();
+        if(trimmedName.length() == 0) return null;
+
+        String normalizedQuery = normalizePhoneLookup(trimmedName);
+        Contact partialMatch = null;
+
         for(int count = 0; count < contacts.size(); count++) {
             Contact c = contacts.get(count);
-            if(c.name.equalsIgnoreCase(name)) {
-                if(c.numbers.size() > 0) return c.numbers.get(0);
+            if(c.name.equalsIgnoreCase(trimmedName)) {
+                if(c.numbers.size() > 0) return c.numbers.get(c.getSelectedNumber());
+            }
+
+            String contactName = c.name == null ? Tuils.EMPTYSTRING : c.name.trim();
+            String normalizedContactName = normalizePhoneLookup(contactName);
+            if(normalizedContactName.equals(normalizedQuery)) {
+                if(c.numbers.size() > 0) return c.numbers.get(c.getSelectedNumber());
+            }
+
+            if(partialMatch == null) {
+                String lowerQuery = trimmedName.toLowerCase();
+                String lowerName = contactName.toLowerCase();
+                if(lowerName.contains(lowerQuery) || lowerQuery.contains(lowerName)) {
+                    partialMatch = c;
+                }
             }
         }
 
+        if(partialMatch != null && partialMatch.numbers.size() > 0) {
+            return partialMatch.numbers.get(partialMatch.getSelectedNumber());
+        }
+
         return null;
+    }
+
+    private String normalizePhoneLookup(String value) {
+        return value == null ? Tuils.EMPTYSTRING : value.toLowerCase().replaceAll("[^a-z0-9]+", Tuils.EMPTYSTRING);
     }
 
     public boolean delete(String phone) {
